@@ -24,6 +24,7 @@ import '../profile/profile_screen.dart';
 import '../question_bank/question_bank_screen.dart';
 import '../reader/book_reader_screen.dart';
 import '../tools/ai_tools_screen.dart';
+import '../tools/free_tools_screen.dart';
 import '../wallet/wallet_screen.dart';
 
 class StudentDashboardScreen extends StatefulWidget {
@@ -576,6 +577,15 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                     textColor: textColor,
                     onTap: () => _push(const PlansScreen()),
                   ),
+                  _buildDeskAction(
+                    icon: Icons.map_outlined,
+                    label: isEn ? 'Tools & Map' : 'টুলস ও মানচিত্র',
+                    color: const Color(0xFF047857),
+                    surface: surface,
+                    border: border,
+                    textColor: textColor,
+                    onTap: () => _push(const FreeToolsScreen()),
+                  ),
                 ],
               ),
               const SizedBox(height: 20),
@@ -833,6 +843,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       () => _push(const AiToolsScreen(initialTab: 0))),
                   _drawerItem(Icons.calendar_month_outlined, locale.t('nav.schedules'),
                       () => _push(const AiToolsScreen(initialTab: 1))),
+                  _drawerItem(
+                    Icons.map_outlined,
+                    locale.isBengali ? 'ফ্রি টুলস ও বাংলাদেশ মানচিত্র' : 'Free Tools & BD Map',
+                    () => _push(const FreeToolsScreen()),
+                  ),
                   const Divider(),
                   _drawerItem(Icons.smart_toy_outlined, locale.t('nav.ai_chat'),
                       () => _push(const AiChatScreen())),

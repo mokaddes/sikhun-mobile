@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/api_endpoints.dart';
 import '../../config/theme.dart';
+import '../../providers/app_setting_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../providers/locale_provider.dart';
@@ -17,6 +20,7 @@ import '../bookshelf/bookshelf_screen.dart';
 import '../community/community_screen.dart';
 import '../notifications/notification_screen.dart';
 import '../plans/plans_screen.dart';
+import '../tools/free_tools_screen.dart';
 import '../wallet/wallet_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -247,12 +251,251 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _showNotificationPreferencesDialog(BuildContext context, bool en) async {
+    final prefsMap = <String, bool>{
+      'admission_notice': true,
+      'job_news': true,
+      'exam_reminder': true,
+      'special_offer': true,
+      'blog_post': true,
+      'book_recommendation': true,
+    };
+    final labels = <String, String>{
+      'admission_notice': en ? 'Admission Notices' : 'ভর্তি বিজ্ঞপ্তি',
+      'job_news': en ? 'Job & BCS Circulars' : 'চাকরি ও বিসিএস খবর',
+      'exam_reminder': en ? 'Exam Reminders' : 'পরীক্ষার রিমাইন্ডার',
+      'special_offer': en ? 'Special Offers & Coupons' : 'স্পেশাল অফার ও কুপন',
+      'blog_post': en ? 'New Blog Guides' : 'নতুন ব্লগ ও গাইড',
+      'book_recommendation': en ? 'Book Recommendations' : 'বইয়ের সাজেশন',
+    };
+    bool saving = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text(en ? 'Notification Preferences' : 'নোটিফিকেশন পছন্দসমূহ'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: prefsMap.keys.map((key) {
+                return SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(labels[key] ?? key, style: const TextStyle(fontSize: 13.5)),
+                  value: prefsMap[key] ?? true,
+                  onChanged: (val) => setS(() => prefsMap[key] = val),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: Text(en ? 'Cancel' : 'বাতিল'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setS(() => saving = true);
+                      final payload = prefsMap.entries
+                          .map((e) => {'type': e.key, 'is_enabled': e.value})
+                          .toList();
+                      final res = await ApiService.put(
+                        ApiEndpoints.updateNotifications,
+                        body: {'preferences': payload},
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              res.success
+                                  ? (en ? 'Notification preferences saved!' : 'নোটিফিকেশন সেটিংস সংরক্ষিত হয়েছে!')
+                                  : (res.message ?? (en ? 'Update failed' : 'আপডেট ব্যর্থ হয়েছে')),
+                            ),
+                            backgroundColor: res.success ? SikhunTheme.success : SikhunTheme.danger,
+                          ),
+                        );
+                      }
+                    },
+              child: Text(en ? 'Save' : 'সংরক্ষণ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportStudentData(BuildContext context, bool en) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(en ? 'Preparing your account data...' : 'আপনার অ্যাকাউন্ট ডেটা তৈরি হচ্ছে...'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    final res = await ApiService.get(ApiEndpoints.exportData);
+    if (!context.mounted) return;
+    if (!res.success || res.data == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message ?? (en ? 'Could not export data' : 'ডেটা এক্সপোর্ট করা যায়নি')),
+          backgroundColor: SikhunTheme.danger,
+        ),
+      );
+      return;
+    }
+
+    final prettyJson = const JsonEncoder.withIndent('  ').convert(res.data);
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(en ? 'Account Data Export' : 'অ্যাকাউন্ট ডেটা এক্সপোর্ট'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              prettyJson.length > 3500 ? '${prettyJson.substring(0, 3500)}\n...' : prettyJson,
+              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(en ? 'Close' : 'বন্ধ করুন'),
+          ),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.copy, size: 16),
+            label: Text(en ? 'Copy JSON' : 'JSON কপি করুন'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: prettyJson));
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(en ? 'Exported JSON copied to clipboard!' : 'সম্পূর্ণ JSON ডেটা কপি করা হয়েছে!'),
+                    backgroundColor: SikhunTheme.success,
+                  ),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showContactUsDialog(BuildContext context, AuthProvider auth, bool en) async {
+    final nameCtrl = TextEditingController(text: auth.user?.name ?? '');
+    final emailCtrl = TextEditingController(text: auth.user?.email ?? '');
+    final subjectCtrl = TextEditingController();
+    final messageCtrl = TextEditingController();
+    bool sending = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  en ? 'Contact Sikhun Support' : 'সরাসরি যোগাযোগ করুন',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(labelText: en ? 'Your Name' : 'আপনার নাম'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(labelText: en ? 'Email Address' : 'ইমেইল ঠিকানা'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: subjectCtrl,
+                  decoration: InputDecoration(labelText: en ? 'Subject' : 'বিষয়'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: messageCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(labelText: en ? 'Message' : 'আপনার বার্তা লিখুন'),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            if (nameCtrl.text.trim().isEmpty ||
+                                emailCtrl.text.trim().isEmpty ||
+                                subjectCtrl.text.trim().isEmpty ||
+                                messageCtrl.text.trim().isEmpty) {
+                              return;
+                            }
+                            setS(() => sending = true);
+                            final res = await ApiService.post(
+                              ApiEndpoints.contact,
+                              body: {
+                                'name': nameCtrl.text.trim(),
+                                'email': emailCtrl.text.trim(),
+                                'subject': subjectCtrl.text.trim(),
+                                'message': messageCtrl.text.trim(),
+                              },
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    res.success
+                                        ? (en ? 'Your message has been sent!' : 'আপনার বার্তা পাঠানো হয়েছে!')
+                                        : (res.message ?? (en ? 'Failed to send message' : 'পাঠানো যায়নি')),
+                                  ),
+                                  backgroundColor: res.success ? SikhunTheme.success : SikhunTheme.danger,
+                                ),
+                              );
+                            }
+                          },
+                    child: Text(sending
+                        ? (en ? 'Sending...' : 'পাঠানো হচ্ছে...')
+                        : (en ? 'Send Message' : 'বার্তা পাঠান')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
+    final appSetting = Provider.of<AppSettingProvider>(context);
     final themeProv = Provider.of<ThemeProvider>(context);
     final locale = Provider.of<LocaleProvider>(context);
+    final en = !locale.isBengali;
     final user = auth.user;
+    final settings = appSetting.settings;
+    final whatsappDigits = (settings.siteWhatsapp ?? '+8801521478130').replaceAll(RegExp(r'[^0-9]'), '');
 
     return Scaffold(
       appBar: AppBar(
@@ -526,6 +769,13 @@ class ProfileScreen extends StatelessWidget {
                   const Divider(height: 1),
                   const _PushNotificationToggleTile(),
                   const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.tune_outlined, color: SikhunTheme.primary),
+                    title: Text(en ? 'Notification Categories' : 'নোটিফিকেশন ক্যাটাগরি সেটিংস'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _showNotificationPreferencesDialog(context, en),
+                  ),
+                  const Divider(height: 1),
                   SwitchListTile(
                     title: const Text('লিডারবোর্ডে আমার নাম লুকিয়ে রাখুন'),
                     secondary: const Icon(Icons.visibility_off_outlined),
@@ -543,7 +793,82 @@ class ProfileScreen extends StatelessWidget {
                       }
                     },
                   ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.download_outlined, color: SikhunTheme.primary),
+                    title: Text(en ? 'Export My Data (JSON)' : 'আমার ডেটা এক্সপোর্ট করুন'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _exportStudentData(context, en),
+                  ),
                 ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Free Study Tools & Bangladesh Map
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: ListTile(
+              leading: const Icon(Icons.map_outlined, color: Color(0xFF047857)),
+              title: Text(en ? 'Free Study Tools & Bangladesh Map' : 'ফ্রি স্টাডি টুলস ও বাংলাদেশ মানচিত্র'),
+              subtitle: Text(
+                en
+                    ? 'Interactive map, GPA, Negative Marking & Study Timer'
+                    : 'বাংলাদেশ মানচিত্র, GPA, নেগেটিভ মার্কিং ও পড়ার টাইমার',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const FreeToolsScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Official Contact & Social Channels
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.chat_outlined, color: Color(0xFF16A34A)),
+                  title: Text(en ? 'WhatsApp Support' : 'হোয়াটসঅ্যাপ সাপোর্ট'),
+                  subtitle: Text(settings.siteWhatsapp ?? '+8801521478130', style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb('https://wa.me/$whatsappDigits'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.email_outlined, color: SikhunTheme.primary),
+                  title: Text(en ? 'Email Us' : 'ইমেইল করুন'),
+                  subtitle: Text(settings.siteEmail ?? 'info@sikhun.com', style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb('mailto:${settings.siteEmail ?? 'info@sikhun.com'}'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.facebook, color: Color(0xFF1877F2)),
+                  title: Text(en ? 'Sikhun Facebook Page' : 'শিখুন ফেসবুক পেজ'),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb(settings.facebookUrl ?? 'https://www.facebook.com/sikhun.page'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.play_circle_fill, color: Color(0xFFDC2626)),
+                  title: Text(en ? 'Sikhun YouTube Channel' : 'শিখুন ইউটিউব চ্যানেল'),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb(
+                    settings.youtubeUrl ?? 'https://www.youtube.com/channel/UCH9OZfiw80Ex6CSJhIOeGqQ',
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.contact_mail_outlined, color: SikhunTheme.primary),
+                  title: Text(en ? 'Send Direct Contact Message' : 'সরাসরি মেসেজ পাঠান'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _showContactUsDialog(context, auth, en),
+                ),
               ],
             ),
           ),
@@ -564,6 +889,20 @@ class ProfileScreen extends StatelessWidget {
                   const Divider(height: 1),
                 ],
                 ListTile(
+                  leading: const Icon(Icons.help_outline, color: SikhunTheme.primary),
+                  title: Text(en ? 'How It Works & FAQ' : 'কিভাবে কাজ করে ও সাধারণ প্রশ্ন (FAQ)'),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb('${ApiEndpoints.siteUrl}/faq'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.info_outline, color: SikhunTheme.primary),
+                  title: Text(en ? 'About Sikhun.com' : 'শিখুন সম্পর্কে'),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _launchWeb('${ApiEndpoints.siteUrl}/about'),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined, color: SikhunTheme.primary),
                   title: const Text('প্রাইভেসি পলিসি'),
                   trailing: const Icon(Icons.open_in_new, size: 18),
@@ -580,7 +919,7 @@ class ProfileScreen extends StatelessWidget {
                 const ListTile(
                   leading: Icon(Icons.info_outline, color: SikhunTheme.primary),
                   title: Text('ভার্সন'),
-                  subtitle: Text('SIKHUN Mobile v2.1.0 (Production)'),
+                  subtitle: Text('SIKHUN Mobile v2.2.0 (Production)'),
                 ),
                 if (auth.isAuthenticated) ...[
                   const Divider(height: 1),

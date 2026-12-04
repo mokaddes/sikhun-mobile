@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../config/theme.dart';
 import '../../providers/app_setting_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -23,6 +24,7 @@ import '../notifications/notification_screen.dart';
 import '../plans/plans_screen.dart';
 import '../portals/portals_screen.dart';
 import '../question_bank/question_bank_screen.dart';
+import '../tools/free_tools_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -670,6 +672,124 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   );
                 },
+              ),
+
+              const SizedBox(height: 16),
+
+              // Free Tools & Interactive Bangladesh Map Spotlight
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const FreeToolsScreen()),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF065F46), Color(0xFF047857)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.map_outlined, color: Colors.white, size: 32),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'ফ্রি স্টাডি টুলস ও বাংলাদেশ মানচিত্র',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                              ),
+                              SizedBox(height: 3),
+                              Text(
+                                '৮ বিভাগ, ৬৪ জেলা, ৩০ নদী, ৬৩ বিশ্ববিদ্যালয়, GPA ও নেগেটিভ মার্কিং ক্যালকুলেটর',
+                                style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // Official Contact & Social Footer
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                child: Card(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('যোগাযোগ ও অফিসিয়াল চ্যানেল',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ActionChip(
+                              avatar: const Icon(Icons.chat, size: 16, color: Color(0xFF16A34A)),
+                              label: const Text('WhatsApp'),
+                              onPressed: () {
+                                final wa = (appSetting.settings.siteWhatsapp ?? '+8801521478130')
+                                    .replaceAll(RegExp(r'[^0-9]'), '');
+                                launchUrl(Uri.parse('https://wa.me/$wa'), mode: LaunchMode.inAppBrowserView);
+                              },
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.facebook, size: 16, color: Color(0xFF1877F2)),
+                              label: const Text('Facebook'),
+                              onPressed: () {
+                                launchUrl(
+                                  Uri.parse(appSetting.settings.facebookUrl ?? 'https://www.facebook.com/sikhun.page'),
+                                  mode: LaunchMode.inAppBrowserView,
+                                );
+                              },
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.play_circle_fill, size: 16, color: Color(0xFFDC2626)),
+                              label: const Text('YouTube'),
+                              onPressed: () {
+                                launchUrl(
+                                  Uri.parse(
+                                    appSetting.settings.youtubeUrl ??
+                                        'https://www.youtube.com/channel/UCH9OZfiw80Ex6CSJhIOeGqQ',
+                                  ),
+                                  mode: LaunchMode.inAppBrowserView,
+                                );
+                              },
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.email_outlined, size: 16, color: SikhunTheme.primary),
+                              label: Text(appSetting.settings.siteEmail ?? 'info@sikhun.com'),
+                              onPressed: () {
+                                launchUrl(
+                                  Uri.parse('mailto:${appSetting.settings.siteEmail ?? 'info@sikhun.com'}'),
+                                  mode: LaunchMode.inAppBrowserView,
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

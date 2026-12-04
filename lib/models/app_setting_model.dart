@@ -8,6 +8,7 @@ class AppSettingModel {
   final String? seoImageUrl;
   final String? siteEmail;
   final String? sitePhone;
+  final String? siteWhatsapp;
   final String? facebookUrl;
   final String? youtubeUrl;
   final String appVersion;
@@ -20,14 +21,16 @@ class AppSettingModel {
     this.logoUrl,
     this.faviconUrl,
     this.seoImageUrl,
-    this.siteEmail = 'support@sikhun.com',
-    this.sitePhone,
-    this.facebookUrl,
-    this.youtubeUrl,
-    this.appVersion = '1.0.0',
+    this.siteEmail = 'info@sikhun.com',
+    this.sitePhone = '+8801521478130',
+    this.siteWhatsapp = '+8801521478130',
+    this.facebookUrl = 'https://www.facebook.com/sikhun.page',
+    this.youtubeUrl = 'https://www.youtube.com/channel/UCH9OZfiw80Ex6CSJhIOeGqQ',
+    this.appVersion = '2.2.0',
   });
 
   factory AppSettingModel.fromJson(Map<String, dynamic> json) {
+    final phone = json['site_phone']?.toString() ?? '+8801521478130';
     return AppSettingModel(
       siteName: json['site_name']?.toString() ?? 'SIKHUN',
       siteNameBn: json['site_name_bn']?.toString() ?? 'শিখুন',
@@ -36,11 +39,16 @@ class AppSettingModel {
       logoUrl: json['logo_url']?.toString(),
       faviconUrl: json['favicon_url']?.toString(),
       seoImageUrl: json['seo_image_url']?.toString(),
-      siteEmail: json['site_email']?.toString() ?? 'support@sikhun.com',
-      sitePhone: json['site_phone']?.toString(),
-      facebookUrl: json['facebook_url']?.toString(),
-      youtubeUrl: json['youtube_url']?.toString(),
-      appVersion: json['app_version']?.toString() ?? '1.0.0',
+      siteEmail: json['site_email']?.toString() ?? 'info@sikhun.com',
+      sitePhone: phone,
+      siteWhatsapp: json['site_whatsapp']?.toString() ?? phone,
+      facebookUrl: json['social_facebook']?.toString() ??
+          json['facebook_url']?.toString() ??
+          'https://www.facebook.com/sikhun.page',
+      youtubeUrl: json['social_youtube']?.toString() ??
+          json['youtube_url']?.toString() ??
+          'https://www.youtube.com/channel/UCH9OZfiw80Ex6CSJhIOeGqQ',
+      appVersion: json['app_version']?.toString() ?? '2.2.0',
     );
   }
 }

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../config/api_endpoints.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/locale_provider.dart';
 import '../../services/api_service.dart';
 import '../auth/login_screen.dart';
+import '../plans/plans_screen.dart';
 
 class ExamsScreen extends StatefulWidget {
   const ExamsScreen({super.key});
@@ -17,11 +20,44 @@ class ExamsScreen extends StatefulWidget {
 class _ExamsScreenState extends State<ExamsScreen> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _exams = [];
+  Map<String, dynamic> _stats = {};
+  String _filter = 'all';
 
   @override
   void initState() {
     super.initState();
     _fetchExams();
+  }
+
+  bool _isAiExam(Map<String, dynamic> ex) {
+    if (ex['is_ai_generated'] == false || ex['is_ai_generated'] == 0) {
+      return false;
+    }
+    final cfg = ex['config'];
+    if (cfg is Map) {
+      final origin = cfg['origin']?.toString();
+      if (origin == 'question_bank' || origin == 'mistake_review') return false;
+      if (cfg['is_mistake_review'] == true) return false;
+    }
+    return true;
+  }
+
+  List<Map<String, dynamic>> get _filteredExams {
+    return _exams.where((ex) {
+      final status = (ex['status'] ?? '').toString();
+      switch (_filter) {
+        case 'ai':
+          return _isAiExam(ex);
+        case 'question_bank':
+          return !_isAiExam(ex);
+        case 'completed':
+          return status == 'completed';
+        case 'in_progress':
+          return status == 'in_progress' || status == 'generating';
+        default:
+          return true;
+      }
+    }).toList();
   }
 
   Future<void> _fetchExams() async {
@@ -38,31 +74,83 @@ class _ExamsScreenState extends State<ExamsScreen> {
       _isLoading = false;
       if (res.success && res.data is List) {
         _exams = (res.data as List).whereType<Map<String, dynamic>>().toList();
+        if (res.meta != null && res.meta!['stats'] is Map) {
+          _stats = Map<String, dynamic>.from(res.meta!['stats'] as Map);
+        } else {
+          final aiCount = _exams.where(_isAiExam).length;
+          final qbCount = _exams.length - aiCount;
+          final completedCount = _exams.where((e) => e['status'] == 'completed').length;
+          _stats = {
+            'total': _exams.length,
+            'ai_exams': aiCount,
+            'question_bank_exams': qbCount,
+            'completed': completedCount,
+          };
+        }
       }
     });
+  }
+
+  Future<void> _retryExam(int id) async {
+    final res = await ApiService.post(ApiEndpoints.examRetry(id));
+    if (!mounted) return;
+    if (!res.success) {
+      final en = !context.read<LocaleProvider>().isBengali;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.message ??
+                (en ? 'Could not retry exam generation.' : 'পরীক্ষা রিট্রাই করা যায়নি।'),
+          ),
+          action: res.statusCode == 403
+              ? SnackBarAction(
+                  label: en ? 'Plans' : 'প্ল্যান',
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PlansScreen()),
+                    );
+                  },
+                )
+              : null,
+        ),
+      );
+      return;
+    }
+    _fetchExams();
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
+    final locale = Provider.of<LocaleProvider>(context);
+    final en = !locale.isBengali;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark ? SikhunTheme.darkPrimary : SikhunTheme.primary;
 
     if (!auth.isAuthenticated) {
       return Scaffold(
-        appBar: AppBar(title: const Text('এআই পরীক্ষা ও মডেল টেস্ট')),
+        appBar: AppBar(title: Text(en ? 'AI Exams & Mock Tests' : 'এআই পরীক্ষা ও মডেল টেস্ট')),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.assignment_outlined, size: 64, color: SikhunTheme.primary),
+                Icon(Icons.assignment_outlined, size: 64, color: primary),
                 const SizedBox(height: 12),
-                const Text('পরীক্ষা দিতে ও ফলাফল সংরক্ষণ করতে লগইন করুন।', textAlign: TextAlign.center),
+                Text(
+                  en
+                      ? 'Login to take AI & Question Bank exams and save your scores.'
+                      : 'পরীক্ষা দিতে ও ফলাফল সংরক্ষণ করতে লগইন করুন।',
+                  textAlign: TextAlign.center,
+                ),
                 const SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())).then((_) => _fetchExams()),
-                  style: ElevatedButton.styleFrom(backgroundColor: SikhunTheme.primary, foregroundColor: Colors.white),
-                  child: const Text('লগইন করুন'),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const LoginScreen()))
+                      .then((_) => _fetchExams()),
+                  style: ElevatedButton.styleFrom(backgroundColor: primary, foregroundColor: Colors.white),
+                  child: Text(en ? 'Login' : 'লগইন করুন'),
                 ),
               ],
             ),
@@ -71,9 +159,15 @@ class _ExamsScreenState extends State<ExamsScreen> {
       );
     }
 
+    final totalCount = _stats['total'] ?? _exams.length;
+    final aiCount = _stats['ai_exams'] ?? _exams.where(_isAiExam).length;
+    final qbCount = _stats['question_bank_exams'] ?? (_exams.length - _exams.where(_isAiExam).length);
+    final completedCount = _stats['completed'] ?? _exams.where((e) => e['status'] == 'completed').length;
+    final filtered = _filteredExams;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('এআই পরীক্ষা ও মডেল টেস্ট'),
+        title: Text(en ? 'AI Exams & Mock Tests' : 'এআই পরীক্ষা ও মডেল টেস্ট'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchExams),
         ],
@@ -93,67 +187,206 @@ class _ExamsScreenState extends State<ExamsScreen> {
             }
           }
         },
-        backgroundColor: SikhunTheme.primary,
+        backgroundColor: primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
-        label: const Text('নতুন পরীক্ষা'),
+        label: Text(en ? 'New AI Exam' : 'নতুন AI পরীক্ষা'),
       ),
       body: RefreshIndicator(
         onRefresh: _fetchExams,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
-            : _exams.isEmpty
-                ? const Center(child: Text('এখনো কোনো পরীক্ষা নেই। নিচের বাটনে ক্লিক করে পরীক্ষা তৈরি করুন।'))
-                : ListView.builder(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _exams.length,
-                    itemBuilder: (ctx, i) {
-                      final ex = _exams[i];
-                      final id = ex['id'] is int ? ex['id'] : int.tryParse(ex['id'].toString()) ?? 0;
-                      final title = (ex['title'] ?? ex['config']?['title'] ?? 'এআই পরীক্ষা #$id').toString();
-                      final status = (ex['status'] ?? 'pending').toString();
-                      final score = ex['score'] ?? 0;
-                      final total = ex['total'] ?? 0;
-                      final mode = (ex['mode'] ?? 'practice').toString();
-
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: status == 'completed'
-                                ? SikhunTheme.success.withAlpha(25)
-                                : SikhunTheme.primary.withAlpha(25),
-                            child: Icon(
-                              status == 'completed' ? Icons.check_circle : Icons.assignment,
-                              color: status == 'completed' ? SikhunTheme.success : SikhunTheme.primary,
-                            ),
-                          ),
-                          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text(
-                            status == 'completed'
-                                ? 'ফলাফল: $score / $total (${ex['percentage'] ?? 0}%) • $mode'
-                                : 'মোট প্রশ্ন: $total • স্ট্যাটাস: $status',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: status == 'failed'
-                              ? TextButton(
-                                  onPressed: () async {
-                                    await ApiService.post(ApiEndpoints.examRetry(id));
-                                    _fetchExams();
-                                  },
-                                  child: const Text('রিট্রাই'),
-                                )
-                              : const Icon(Icons.arrow_forward_ios, size: 14),
-                          onTap: () {
-                            Navigator.of(context)
-                                .push(MaterialPageRoute(builder: (_) => TakeExamScreen(examId: id)))
-                                .then((_) => _fetchExams());
-                          },
+            : Column(
+                children: [
+                  // Separated Stats Strip: AI Exams vs Free Question Bank
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                    child: Row(
+                      children: [
+                        _statPill(
+                          label: en ? 'Total' : 'মোট',
+                          value: '$totalCount',
+                          color: primary,
                         ),
-                      );
-                    },
+                        const SizedBox(width: 8),
+                        _statPill(
+                          label: en ? 'AI Exams' : 'AI পরীক্ষা',
+                          value: '$aiCount',
+                          color: Colors.indigo,
+                        ),
+                        const SizedBox(width: 8),
+                        _statPill(
+                          label: en ? 'QB · Free' : 'প্রশ্নব্যাংক · ফ্রি',
+                          value: '$qbCount',
+                          color: SikhunTheme.success,
+                        ),
+                        const SizedBox(width: 8),
+                        _statPill(
+                          label: en ? 'Done' : 'সম্পন্ন',
+                          value: '$completedCount',
+                          color: Colors.amber.shade700,
+                        ),
+                      ],
+                    ),
                   ),
+
+                  // Filter Chips
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    child: Row(
+                      children: [
+                        _filterChip('all', en ? 'All' : 'সকল', primary),
+                        const SizedBox(width: 8),
+                        _filterChip('ai', en ? 'AI Exams' : 'এআই পরীক্ষা', Colors.indigo),
+                        const SizedBox(width: 8),
+                        _filterChip('question_bank', en ? 'Question Bank (Free)' : 'প্রশ্নব্যাংক (ফ্রি)', SikhunTheme.success),
+                        const SizedBox(width: 8),
+                        _filterChip('completed', en ? 'Completed' : 'সম্পন্ন', primary),
+                        const SizedBox(width: 8),
+                        _filterChip('in_progress', en ? 'In Progress' : 'চলমান', primary),
+                      ],
+                    ),
+                  ),
+
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? ListView(
+                            children: [
+                              const SizedBox(height: 80),
+                              Center(
+                                child: Text(
+                                  en
+                                      ? 'No exams found in this category.'
+                                      : 'এই ক্যাটাগরিতে এখনো কোনো পরীক্ষা নেই।',
+                                  style: const TextStyle(color: SikhunTheme.mutedDark),
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(14, 6, 14, 84),
+                            itemCount: filtered.length,
+                            itemBuilder: (ctx, i) {
+                              final ex = filtered[i];
+                              final id = ex['id'] is int ? ex['id'] : int.tryParse(ex['id'].toString()) ?? 0;
+                              final isAi = _isAiExam(ex);
+                              final title = (ex['title'] ?? ex['config']?['title'] ?? (en ? 'Exam #$id' : 'পরীক্ষা #$id')).toString();
+                              final status = (ex['status'] ?? 'pending').toString();
+                              final score = ex['score'] ?? 0;
+                              final total = ex['total'] ?? 0;
+                              final mode = (ex['mode'] ?? 'practice').toString();
+
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: status == 'completed'
+                                        ? SikhunTheme.success.withAlpha(25)
+                                        : (isAi ? Colors.indigo.withAlpha(25) : SikhunTheme.success.withAlpha(25)),
+                                    child: Icon(
+                                      status == 'completed'
+                                          ? Icons.check_circle
+                                          : (isAi ? Icons.auto_awesome : Icons.assignment_turned_in),
+                                      color: status == 'completed'
+                                          ? SikhunTheme.success
+                                          : (isAi ? Colors.indigo : SikhunTheme.success),
+                                    ),
+                                  ),
+                                  title: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        margin: const EdgeInsets.only(bottom: 4),
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: isAi ? Colors.indigo.withAlpha(24) : SikhunTheme.success.withAlpha(24),
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          isAi
+                                              ? (en ? 'AI Exam' : 'এআই পরীক্ষা')
+                                              : (en ? 'Question Bank · Free' : 'প্রশ্নব্যাংক · ফ্রি'),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: isAi ? Colors.indigo : SikhunTheme.success,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                    ],
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      status == 'completed'
+                                          ? (en
+                                              ? 'Score: $score / $total (${ex['percentage'] ?? 0}%) • $mode'
+                                              : 'ফলাফল: $score / $total (${ex['percentage'] ?? 0}%) • $mode')
+                                          : (en
+                                              ? 'Questions: $total • Status: $status'
+                                              : 'মোট প্রশ্ন: $total • স্ট্যাটাস: $status'),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  trailing: isAi && status == 'failed'
+                                      ? TextButton(
+                                          onPressed: () => _retryExam(id),
+                                          child: Text(en ? 'Retry' : 'রিট্রাই'),
+                                        )
+                                      : const Icon(Icons.arrow_forward_ios, size: 14),
+                                  onTap: () {
+                                    Navigator.of(context)
+                                        .push(MaterialPageRoute(builder: (_) => TakeExamScreen(examId: id)))
+                                        .then((_) => _fetchExams());
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
       ),
+    );
+  }
+
+  Widget _statPill({required String label, required String value, required Color color}) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withAlpha(18),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withAlpha(50)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String id, String label, Color color) {
+    final selected = _filter == id;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      selected: selected,
+      selectedColor: color.withAlpha(35),
+      onSelected: (_) => setState(() => _filter = id),
     );
   }
 }
@@ -249,6 +482,36 @@ class _CreateExamScreenState extends State<CreateExamScreen> {
 
     if (res.success && res.data is Map<String, dynamic>) {
       Navigator.of(context).pop(res.data as Map<String, dynamic>);
+    } else if (res.statusCode == 403) {
+      final en = !context.read<LocaleProvider>().isBengali;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(en ? 'AI Exam Quota Reached' : 'এআই পরীক্ষার লিমিট শেষ'),
+          content: Text(
+            res.message ??
+                (en
+                    ? 'You have used all AI exam credits in your current plan. Note: Question Bank mock tests remain 100% Free! Upgrade your plan to generate more AI exams.'
+                    : 'আপনার বর্তমান প্ল্যানের AI পরীক্ষা তৈরি করার কোটা শেষ হয়ে গেছে। তবে প্রশ্নব্যাংক মক টেস্ট ১০০% ফ্রি দিতে পারবেন। আরও AI পরীক্ষা দিতে প্ল্যান আপগ্রেড করুন।'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(en ? 'Close' : 'বন্ধ করুন'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const PlansScreen()),
+                );
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: SikhunTheme.primary, foregroundColor: Colors.white),
+              child: Text(en ? 'Upgrade Plan' : 'প্ল্যান আপগ্রেড করুন'),
+            ),
+          ],
+        ),
+      );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(res.message ?? 'পরীক্ষা তৈরি করা যায়নি।')),
@@ -530,6 +793,17 @@ class _TakeExamScreenState extends State<TakeExamScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text((ex?['title'] ?? 'পরীক্ষা #${widget.examId}').toString()),
+        actions: [
+          if (isCompleted)
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              tooltip: 'View / PDF on Web',
+              onPressed: () async {
+                final uri = Uri.parse('${ApiEndpoints.siteUrl}/exams/${widget.examId}/result');
+                await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+              },
+            ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

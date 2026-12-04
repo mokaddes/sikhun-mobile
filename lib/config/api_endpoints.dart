@@ -154,7 +154,7 @@ class ApiEndpoints {
 
   // Profile & Settings
   static const String profile = '$baseUrl/profile';
-  static const String settings = '$baseUrl/home'; // home returns active site info & plans
+  static const String settings = '$baseUrl/settings';
   static const String updatePassword = '$baseUrl/profile/password';
   static const String updateTheme = '$baseUrl/profile/theme';
   static const String updateLeaderboardOptOut = '$baseUrl/profile/leaderboard-opt-out';
@@ -163,6 +163,12 @@ class ApiEndpoints {
   static const String unregisterFcmToken = '$baseUrl/profile/fcm-token';
   static const String deleteAccount = '$baseUrl/profile/account';
   static const String exportData = '$baseUrl/profile/export';
+
+  // Public Interactive Web Tools & Hubs
+  static const String webTools = '$siteUrl/tools';
+  static const String webBangladeshMap = '$siteUrl/tools/bangladesh-map';
+  static const String webResultChecker = '$siteUrl/tools/result-checker';
+  static const String webQuestionHub = '$siteUrl/questions';
 
   // Notifications
   static const String notifications = '$baseUrl/notifications';
